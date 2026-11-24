@@ -21,7 +21,7 @@ style = "fg:black bg:#3B76F0"
 
 [git_branch]
 format = '[](#ADA805)[$symbol$branch(:$remote_branch) ]($style)'
-symbol = "  "
+symbol = "🐙 "
 style = "fg:black bg:#ADA805"
 
 [git_status]
