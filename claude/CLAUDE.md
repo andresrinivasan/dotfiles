@@ -38,20 +38,20 @@ explicit approval before running it.
 
 `AWS_PROFILE=sandbox` in the `env` block of `~/.claude/settings.json`, so every AWS call (Bash,
 `cdk`/`sam`, plain boto3, and the `mcp__aws-mcp__*` tools) resolves to the sandbox account
-(306378194054) without naming a profile. Write `aws s3 ls`, not `aws --profile sandbox s3 ls`.
-Name a profile only when you deliberately want a *different* account, e.g.
+without naming a profile. Write `aws s3 ls`, not `aws --profile sandbox s3 ls`. Name a profile
+only when you deliberately want a *different* account, e.g.
 `--profile Tines-Marketplace/AWSMarketplace-FullAccess`.
 
 All credentials come from Granted. Every profile in `~/.aws/config` is a `credential_process`
 of the form `granted credential-process --profile <name>`; there are no `sso-session` blocks
-and no `aws sso login` step.
+and no `aws sso login` step. Each profile's `granted_sso_account_id` is the source of truth for
+which account it reaches; compare it against `aws sts get-caller-identity` when it matters.
 
 Notes on how this is actually arranged:
 
 - Claude Code's own model calls do **not** use `AWS_PROFILE`. They get credentials from
   `awsCredentialExport` (`granted credential-process --profile
-  Tines-Engineering-Test/claude-code-bedrock`, role `claude-code-bedrock` in account
-  694003132102), which runs at session start and on each credential reload. That decoupling is
+  Tines-Engineering-Test/claude-code-bedrock`, role `claude-code-bedrock`), which runs at session start and on each credential reload. That decoupling is
   the whole point: before it, `AWS_PROFILE` had to point at the Bedrock account for the model to
   work, so every unprofiled AWS command silently hit that account instead of the one intended.
   The `bedrock` profile in `~/.aws/config` is an alias for the same credential process.
