@@ -26,17 +26,31 @@ The marketplace is registered by command rather than by a tracked file — see
 
 | Path | Notes |
 |---|---|
-| `CLAUDE.md` | Global instructions: read-only-command policy, AWS credential arrangement, `uv`/`httpie` preferences |
-| `settings.json` | Bedrock env, theme, permission allowlist, `PreToolUse` hooks |
+| `CLAUDE.md` | Global instructions: read-only-command policy, AWS credential arrangement (Granted), `uv`/`httpie` preferences |
+| `settings.json` | Bedrock env, theme, permission `allow` and `ask` lists, `PreToolUse` hooks |
 | `hooks/` | Hook scripts referenced by `settings.json` |
 | `themes/` | `settings.json` sets `theme: custom:solarized-light-custom`; without this file the setting dangles |
 
-`hooks/block-venv-exec.py` must stay executable (`chmod +x`). `settings.json` invokes it via
-`python3`, so a lost mode bit is a confusing rather than obvious failure.
+### Hooks
+
+| Hook | Matches | Does | On hook failure |
+|---|---|---|---|
+| `block-venv-exec.py` | `Bash` | Denies running `.venv/bin/*` directly; use `uv run` | Fails open (call proceeds) |
+| `aws-mcp-readonly-gate.py` | `mcp__aws-mcp__aws___run_script`, `mcp__aws-mcp__aws___call_aws` | Allows a call only if every AWS operation is Describe/Get/List/Lookup/BatchGet/Search; otherwise forces a prompt, auto mode included | `onFailure: block` (call is stopped) |
+
+`aws-mcp-readonly-gate.py` exists because the `Bash(aws ...)` rules in `ask` never see the AWS
+MCP tools. It reads `run_script` code with `ast` and treats anything it cannot prove read-only
+(computed operation names, `**kwargs`, aliasing `call_boto3`, `getattr`/`eval`, non-search
+`aws_mcp` helpers) as needing approval. It catches honest mistakes; it is not a security
+boundary. `onFailure` needs Claude Code v2.1.295 or later; older versions ignore it and fail
+open.
+
+Both scripts must stay executable (`chmod +x`). `settings.json` invokes them via `python3`, so
+a lost mode bit is a confusing rather than obvious failure.
 
 The hooks and the settings that reference them must move together. `settings.json` calls each
-hook by path (`python3 ~/.claude/hooks/<name>.py`); a missing script means the hook silently
-stops guarding instead of failing loudly.
+hook by path (`python3 ~/.claude/hooks/<name>.py`). A missing `block-venv-exec.py` silently
+stops guarding; a missing `aws-mcp-readonly-gate.py` blocks every AWS MCP call.
 
 ## Skills — not tracked here, and shouldn't be
 

@@ -9,50 +9,68 @@ No em-dash ever.
 You may run read-only shell commands or Python scripts freely without asking for confirmation
 (e.g. list, describe, get, show).
 
-For any mutating or destructive command — including but not limited to deletes, creates,
-updates, deploys, and infrastructure operations — show me the exact command and wait for my
+For any mutating or destructive command, including but not limited to deletes, creates,
+updates, deploys, and infrastructure operations, show me the exact command and wait for my
 explicit approval before running it.
 
-Notes on how this is actually enforced:
+## How this applies in Claude Code
 
-- The "without asking" half is delivered by the allowlist in `~/.claude/settings.json`, not by
-  this file — prose cannot suppress a permission prompt. If a read-only command still prompts,
-  it's missing from that allowlist; propose adding it rather than working around it.
-- A command being read-only is judged by what it *does*, not by what it looks like.
-  `find -delete`, `git branch -D`, and `<anything> | tee` are mutating. When a command mixes
-  read and write, treat the whole thing as mutating.
-- Scripts are opaque: the allowlist can't tell a read-only script from a destructive one, so
-  script execution stays promptable by design. Before proposing to run one I haven't read,
-  read it first.
+- `~/.claude/settings.json` enforces this, not this file. `permissions.allow` runs without a
+  prompt; `permissions.ask` always prompts. If a read-only command prompts, propose adding it
+  to `allow` rather than working around it. Auto mode can approve calls neither list covers, so
+  the rules below still apply there.
+- Judge a command by what it does, not what it looks like. `find -delete`, `git branch -D`, and
+  `<anything> | tee` are mutating. A command that mixes read and write is mutating.
+- Opaque tools are mutating until shown otherwise: `mcp__aws-mcp__aws___run_script`,
+  `mcp__se_demo_3b__run_step`, `mcp__se_demo_3b__execute`, and any script I haven't read. A
+  `run_script` call is read-only only if every AWS operation in it is Describe, Get, List, or
+  Lookup. The `aws-mcp-readonly-gate.py` hook enforces this for `run_script` and `call_aws`:
+  write each `operation_name` as a string literal, or the call will prompt.
+- Read-only but billed counts as mutating: CloudTrail Lake `StartQuery`, Athena
+  `StartQueryExecution`, CloudWatch Logs Insights `StartQuery`. Show the query and the data
+  source, then wait.
+- Answering a question or narrowing a scope ("only search us-west-1") is not approval to run a
+  pending command. Approval is explicit.
 
 # AWS Credentials
 
 ## `sandbox` is the default; Bedrock is decoupled
 
-`AWS_PROFILE=sandbox` in the `env` block of `~/.claude/settings.json`, so every AWS call — Bash,
-`cdk`/`sam`, plain boto3, and the `mcp__aws-mcp__*` tools — resolves to the sandbox account
-without naming a profile. Write `aws s3 ls`, not `aws --profile sandbox s3 ls`. Name a profile
-only when you deliberately want a *different* account (`--profile marketplace`).
+`AWS_PROFILE=sandbox` in the `env` block of `~/.claude/settings.json`, so every AWS call (Bash,
+`cdk`/`sam`, plain boto3, and the `mcp__aws-mcp__*` tools) resolves to the sandbox account
+(306378194054) without naming a profile. Write `aws s3 ls`, not `aws --profile sandbox s3 ls`.
+Name a profile only when you deliberately want a *different* account, e.g.
+`--profile Tines-Marketplace/AWSMarketplace-FullAccess`.
+
+All credentials come from Granted. Every profile in `~/.aws/config` is a `credential_process`
+of the form `granted credential-process --profile <name>`; there are no `sso-session` blocks
+and no `aws sso login` step.
 
 Notes on how this is actually arranged:
 
 - Claude Code's own model calls do **not** use `AWS_PROFILE`. They get credentials from
-  `awsCredentialExport` (`aws configure export-credentials --profile bedrock --format process`),
-  which runs at session start and on each credential reload. That decoupling is the whole point:
-  before it, `AWS_PROFILE` had to be `bedrock` for the model to work, so every unprofiled AWS
-  command silently hit the Bedrock account instead of the one intended.
-- `sandbox` and `bedrock` share `sso-session tines`, so the `awsAuthRefresh` login on `bedrock`
-  refreshes the token both profiles use. One `aws sso login` covers both.
-- The `mcp__aws-mcp__*` tools carry no profile argument of their own — `--profile` inside
+  `awsCredentialExport` (`granted credential-process --profile
+  Tines-Engineering-Test/claude-code-bedrock`, role `claude-code-bedrock` in account
+  694003132102), which runs at session start and on each credential reload. That decoupling is
+  the whole point: before it, `AWS_PROFILE` had to point at the Bedrock account for the model to
+  work, so every unprofiled AWS command silently hit that account instead of the one intended.
+  The `bedrock` profile in `~/.aws/config` is an alias for the same credential process.
+- There is no `awsAuthRefresh`. `CredentialProcessAutoLogin = true` in `~/.granted/config` makes
+  Granted open the browser SSO login itself when its token has expired. All profiles share one
+  Identity Center start URL, so one login covers sandbox, Bedrock, and Marketplace. If a call
+  fails on credentials, the fix is to finish that browser login, not to run `aws sso login`.
+- Region: `AWS_REGION=eu-west-1` in the `settings.json` env overrides the `region = us-west-1`
+  on `profile sandbox`. Pass `--region` explicitly when it matters.
+- The `mcp__aws-mcp__*` tools carry no profile argument of their own. `--profile` inside
   `call_aws`'s `cli_command` is rejected outright, and `run_script`'s `call_boto3` has no profile
   parameter. Their identity comes from the `mcp-proxy-for-aws` server in `~/.claude.json`, which
   is pinned to `--profile sandbox`; absent that flag it would fall back to `AWS_PROFILE`, which is
-  now also sandbox. If you ever need a per-call override, give the proxy two profiles
-  (`--profile sandbox marketplace`) — with only one it installs no override middleware and the
-  `aws_profile` tool parameter does not exist.
+  also sandbox. If you ever need a per-call override, give the proxy two profiles
+  (`--profile sandbox Tines-Marketplace/AWSMarketplace-FullAccess`). With only one it installs no
+  override middleware and the `aws_profile` tool parameter does not exist.
 - The proxy reads its args only at launch, so a change to `~/.claude.json` needs a Claude Code
   restart before it takes effect. Same for a change to `AWS_PROFILE`. After changing either, check
-  the account with `aws sts get-caller-identity` — through `call_aws` as well as Bash, since the
+  the account with `aws sts get-caller-identity` through `call_aws` as well as Bash, since the
   two resolve credentials independently.
 - If the credential export breaks, model calls fail loudly at startup rather than AWS calls going
   quietly to the wrong account. That failure direction is deliberate. Removing the
@@ -189,7 +207,7 @@ and quota table to answer one row of one table.
 **Instead:**
 - Fetch the narrowest page in the service's developer guide
 - Delegate to a `general-purpose` subagent and ask for specific sections
-- For policy/template JSON, always request it **verbatim** — paraphrased condition keys or
+- For policy/template JSON, always request it **verbatim**. Paraphrased condition keys or
   rewritten resources can be subtly wrong
 
 **Measured:** Four doc fetches while planning one integration cost more context than every AWS
@@ -199,11 +217,11 @@ call in that session combined.
 
 When working with large documentation sets (>100KB):
 
-- **Read sections, not whole files** — grep for headings and read that slice. Headings are
+- **Read sections, not whole files**: grep for headings and read that slice. Headings are
   stable and are the intended entry points.
-- **Know which file to read when** — project CLAUDE.md or AGENTS.md files should tell you the
+- **Know which file to read when**: project CLAUDE.md or AGENTS.md files should tell you the
   starting point (e.g., "Start any session by reading docs/STATUS.md")
-- **One file should be the entry point** — typically a STATUS.md or README.md that's meant to be
+- **One file should be the entry point**: typically a STATUS.md or README.md that's meant to be
   read whole and points to other docs for detail
 
 Example:

@@ -1,13 +1,12 @@
 {
-  "awsCredentialExport": "aws configure export-credentials --profile bedrock --format process",
-  "awsAuthRefresh": "aws sso login --profile bedrock",
+  "awsCredentialExport": "granted credential-process --profile Tines-Engineering-Test/claude-code-bedrock",
   "env": {
     "CLAUDE_CODE_USE_BEDROCK": "1",
     "AWS_REGION": "eu-west-1",
     "AWS_PROFILE": "sandbox",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "eu.anthropic.claude-sonnet-5-5",
     "ANTHROPIC_DEFAULT_OPUS_MODEL": "eu.anthropic.claude-opus-5-5",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "eu.anthropic.claude-haiku-5-5"
   },
   "permissions": {
     "allow": [
@@ -85,8 +84,6 @@
       "Bash(grep:*)",
       "Bash(rg:*)",
       "mcp__se_demo_3b__read_file",
-      "mcp__se_demo_3b__edit_file",
-      "mcp__se_demo_3b__run_step",
       "mcp__se_demo_3b__get_workflow",
       "mcp__se_demo_3b__get_skill",
       "mcp__se_demo_3b__get_skill_file",
@@ -98,14 +95,27 @@
       "mcp__se_demo_3b__list_runs",
       "mcp__se_demo_3b__get_run",
       "mcp__se_demo_3b__get_execution_output",
-      "Bash(uvx black *)",
-      "Bash(python3 -m py_compile central_lambda_source/tasks/hello_task.py)"
+      "WebFetch(domain:docs.commonfate.io)",
+      "WebFetch(domain:github.com)",
+      "Bash(gh repo view:*)",
+      "Bash(gh repo list:*)"
+    ],
+    "ask": [
+      "Bash(aws ** create-* **)",
+      "Bash(aws ** delete-* **)",
+      "Bash(aws ** put-* **)",
+      "Bash(aws ** update-* **)",
+      "Bash(aws ** terminate-* **)",
+      "Bash(aws ** cloudtrail start-query **)",
+      "Bash(aws ** athena start-query-execution **)",
+      "Bash(aws ** logs start-query **)",
+      "Bash(gh repo delete:*)",
+      "Bash(gh repo edit:*)"
     ],
     "additionalDirectories": [
       "/tmp"
     ]
   },
-  "model": "sonnet",
   "hooks": {
     "PreToolUse": [
       {
@@ -118,10 +128,23 @@
             "statusMessage": "Checking for direct .venv/bin execution"
           }
         ]
+      },
+      {
+        "matcher": "mcp__aws-mcp__aws___run_script,mcp__aws-mcp__aws___call_aws",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/aws-mcp-readonly-gate.py",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Checking AWS MCP call is read-only"
+          }
+        ]
       }
     ]
   },
   "plansDirectory": ".claude/plans",
   "tui": "fullscreen",
-  "theme": "custom:catppuccin-latte"
+  "theme": "custom:catppuccin-latte",
+  "model": "opus"
 }
