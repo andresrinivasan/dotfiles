@@ -143,6 +143,7 @@ Always bound AWS CLI output to prevent context overflow:
 - **Use `--query`** to extract only needed fields (JMESPath syntax)
 - **Use `--output text`** for single-value results instead of JSON
 - **Pass `--region` explicitly** when working across regions
+- **Put global options after the subcommand**: `aws ec2 describe-instances --region us-west-1 --profile X`, not `aws --region us-west-1 ec2 ...`. The allow rules in `settings.json` are `Bash(aws <service> <verb> *)`, so options before the service don't match and the call prompts.
 
 **Why:** One unbounded AWS command can return megabytes of JSON. A single
 `securityhub get-findings` without `--query` returns the full ASFF document and can exhaust
