@@ -54,23 +54,19 @@ stops guarding; a missing `aws-mcp-readonly-gate.py` blocks every AWS MCP call.
 
 ## Skills — not tracked here, and shouldn't be
 
-`~/.claude/skills/` holds ~18 `aws-*` skill directories. They are **not** vendored into this
-repo: each carries a `.aws-skill-metadata` file with its own version (`v1`, `v2`, `v5` observed
-2026-08-24), i.e. they are refreshed independently and would drift the moment they were copied.
-They are not from the official plugin marketplace — that clone doesn't contain them.
-
-They appear to be installed and version-refreshed by the **`aws-mcp` MCP server** (the same
-server that exposes an `aws___retrieve_skill` tool); all 18 landed at one timestamp. *This is
-inferred from the naming, the per-skill versioning and the single install timestamp, not
-confirmed against a documented mechanism.* The practical recovery step is to connect `aws-mcp`
-and let it populate the directory — if that turns out not to repopulate them, vendoring them
-here becomes the better option.
-
-One skill is managed in another repo and needs its link re-made by hand:
+`~/.claude/skills/` holds only two symlinks into other repos:
 
 ```sh
 ln -s ~/repos/isv-skills/tines-story-to-typescript ~/.claude/skills/tines-story-to-typescript
+ln -s ~/.agents/skills/aikido-device-protection ~/.claude/skills/aikido-device-protection
 ```
+
+The 18 local `aws-*` skill copies were deleted on 2026-12-05. They had not been refreshed since
+they were installed on 2026-08-18, so nothing was keeping them current. Their descriptions
+loaded into every session, and the `aws-mcp` server's `aws___retrieve_skill` tool serves the
+same content on demand. One of them, `signing-in-to-aws`, also told Claude to run `aws login` on
+expired credentials, which contradicts the Granted setup. Do not reinstall them. If they
+reappear on their own, something is installing them, so find out what.
 
 ## `~/.claude.json` — not tracked
 
@@ -81,7 +77,10 @@ re-creating by hand is the MCP server list:
 - **`aws-mcp`** — stdio, `uvx` running `mcp-proxy-for-aws`, pinned to `--profile sandbox`.
   That pin decides which AWS account every `mcp__aws-mcp__*` call hits; the proxy reads its
   args only at launch, so changing it needs a Claude Code restart.
-- **`se_demo_3b`** — HTTP transport; authorization is interactive OAuth, held outside this file.
+- **`se_demo_3b`** is no longer user-scoped. It was removed on 2026-12-05 because its
+  instructions and about 90 tools loaded into every session. When doing 3B work, add it to that
+  project only: `command claude mcp add --scope local --transport http se_demo_3b
+  <3B tenant URL>/mcp` (authorization is interactive OAuth).
 
 Re-add with `command claude mcp add ...` — note the `command` prefix, since `claude` is a shell
 function in `zshrc` that forwards to a new terminal window and returns no output.
