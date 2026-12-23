@@ -2,6 +2,10 @@
 
 No em-dash ever.
 
+Fix small doc gaps right away, such as a doc missing from a list of docs or a stale link, and say
+what you changed. Don't just report them as loose ends. This doesn't cover changing decisions,
+mutating commands, or commits, which still need approval.
+
 # Read Only Commands
 
 ## Permissions
