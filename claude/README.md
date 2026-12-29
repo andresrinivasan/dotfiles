@@ -26,7 +26,7 @@ The marketplace is registered by command rather than by a tracked file — see
 
 | Path | Notes |
 |---|---|
-| `CLAUDE.md` | Global instructions: read-only-command policy, AWS credential arrangement (Granted), `uv`/`httpie` preferences |
+| `CLAUDE.md` | Global instructions: read-only-command policy, AWS credential arrangement (aws-sso-cli), `uv`/`httpie` preferences |
 | `settings.json` | Bedrock env, theme, permission `allow` and `ask` lists, `PreToolUse` hooks |
 | `hooks/` | Hook scripts referenced by `settings.json` |
 | `themes/` | `settings.json` sets `theme: custom:solarized-light-custom`; without this file the setting dangles |
@@ -65,7 +65,7 @@ The 18 local `aws-*` skill copies were deleted on 2026-12-05. They had not been 
 they were installed on 2026-08-18, so nothing was keeping them current. Their descriptions
 loaded into every session, and the `aws-mcp` server's `aws___retrieve_skill` tool serves the
 same content on demand. One of them, `signing-in-to-aws`, also told Claude to run `aws login` on
-expired credentials, which contradicts the Granted setup. Do not reinstall them. If they
+expired credentials, which contradicts the credential setup in `CLAUDE.md`. Do not reinstall them. If they
 reappear on their own, something is installing them, so find out what.
 
 ## `~/.claude.json` — not tracked

@@ -43,26 +43,33 @@ explicit approval before running it.
 `AWS_PROFILE=sandbox` in the `env` block of `~/.claude/settings.json`, so every AWS call (Bash,
 `cdk`/`sam`, plain boto3, and the `mcp__aws-mcp__*` tools) resolves to the sandbox account
 without naming a profile. Write `aws s3 ls`, not `aws --profile sandbox s3 ls`. Name a profile
-only when you deliberately want a *different* account, e.g.
-`--profile Tines-Marketplace/AWSMarketplace-FullAccess`.
+only when you deliberately want a *different* account, e.g. `--profile partner-central`.
 
-All credentials come from Granted. Every profile in `~/.aws/config` is a `credential_process`
-of the form `granted credential-process --profile <name>`; there are no `sso-session` blocks
-and no `aws sso login` step. Each profile's `granted_sso_account_id` is the source of truth for
-which account it reaches; compare it against `aws sts get-caller-identity` when it matters.
+All credentials come from aws-sso-cli (`aws-sso`). `~/.aws-sso/config.yaml` names the Identity
+Center instance (`Default`) and maps account/role pairs to profile names (`sandbox`, `bedrock`,
+`partner-central`). `~/.aws/config` is hand-maintained and holds only those three profiles. Don't
+run `aws-sso config-profiles`: it would add a profile for every role in Identity Center. Each
+profile is a `credential_process` of the form `aws-sso -S "Default" process --arn <role-arn>`;
+there are no `sso-session` blocks and no `aws sso login` step. The `--arn` is the source of truth
+for which account a profile reaches; compare it against `aws sts get-caller-identity` when it
+matters. `aws-sso list` shows every account and role, including ones with no profile.
 
 Notes on how this is actually arranged:
 
 - Claude Code's own model calls do **not** use `AWS_PROFILE`. They get credentials from
-  `awsCredentialExport` (`granted credential-process --profile
-  Tines-Engineering-Test/claude-code-bedrock`, role `claude-code-bedrock`), which runs at session start and on each credential reload. That decoupling is
-  the whole point: before it, `AWS_PROFILE` had to point at the Bedrock account for the model to
-  work, so every unprofiled AWS command silently hit that account instead of the one intended.
-  The `bedrock` profile in `~/.aws/config` is an alias for the same credential process.
-- There is no `awsAuthRefresh`. `CredentialProcessAutoLogin = true` in `~/.granted/config` makes
-  Granted open the browser SSO login itself when its token has expired. All profiles share one
-  Identity Center start URL, so one login covers sandbox, Bedrock, and Marketplace. If a call
-  fails on credentials, the fix is to finish that browser login, not to run `aws sso login`.
+  `awsCredentialExport` (`aws-sso -S Default process -p bedrock`), which runs at session start
+  and on each credential reload. That decoupling is the whole point: before it, `AWS_PROFILE` had to point at
+  the Bedrock account for the model to work, so every unprofiled AWS command silently hit that
+  account instead of the one intended. The `bedrock` profile in `~/.aws/config` reaches the same
+  role.
+- `awsAuthRefresh` is `aws-sso -S Default login`. Claude Code runs it when model credentials
+  fail, and it opens the browser login (`UrlAction: open`, `Browser: Firefox` in `config.yaml`).
+  `AutoLogin` is off (the default) in `config.yaml`, so no other aws-sso command logs in by
+  itself: once the Identity Center session has ended, `process` and `console` exit with
+  `Must run aws-sso login`. All profiles share one Identity Center start URL, so one login covers
+  sandbox, Bedrock, and Marketplace. If an AWS call fails on credentials, the fix is
+  `aws-sso login`, not `aws sso login`. The `awsc` function in `zshrc` runs it for you when
+  `console` asks.
 - Region: `AWS_REGION=eu-west-1` in the `settings.json` env overrides the `region = us-west-1`
   on `profile sandbox`. Pass `--region` explicitly when it matters.
 - The `mcp__aws-mcp__*` tools carry no profile argument of their own. `--profile` inside
@@ -70,7 +77,7 @@ Notes on how this is actually arranged:
   parameter. Their identity comes from the `mcp-proxy-for-aws` server in `~/.claude.json`, which
   is pinned to `--profile sandbox`; absent that flag it would fall back to `AWS_PROFILE`, which is
   also sandbox. If you ever need a per-call override, give the proxy two profiles
-  (`--profile sandbox Tines-Marketplace/AWSMarketplace-FullAccess`). With only one it installs no
+  (`--profile sandbox partner-central`). With only one it installs no
   override middleware and the `aws_profile` tool parameter does not exist.
 - The proxy reads its args only at launch, so a change to `~/.claude.json` needs a Claude Code
   restart before it takes effect. Same for a change to `AWS_PROFILE`. After changing either, check

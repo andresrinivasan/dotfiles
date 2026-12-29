@@ -104,6 +104,37 @@ if command -v aws >/dev/null; then
   complete -C "$(command -v aws_completer)" aws
 fi
 
+if command -v aws-sso >/dev/null; then
+  complete -C "$(command -v aws-sso)" aws-sso
+
+  ## Open the AWS console for a profile, optionally at a service: awsc sandbox [s3]
+  ## aws-sso console has no service option, so rewrite the sign-in URL's Destination
+  ## AutoLogin is off, so log in only when console says the SSO session has expired
+  awsc() {
+    local out url
+    out=$(aws-sso console -p "$1" -u printurl 2>&1)
+    if [[ $out == *'Must run `aws-sso login`'* ]]; then
+      aws-sso login || return
+      out=$(aws-sso console -p "$1" -u printurl 2>&1)
+    fi
+    url=$(print -r -- "$out" | grep -m1 '^https://') || { print -r -- "$out" >&2; return 1; }
+    if [[ -n "$2" ]]; then
+      url=${url/Destination=*&SigninToken=/Destination=https://console.aws.amazon.com/$2/home&SigninToken=}
+    fi
+    open -a Firefox "$url"
+  }
+
+  ## Tab-complete Profile entries from ~/.aws-sso/config.yaml
+  _awsc() {
+    local -a profiles
+    if [[ -r ~/.aws-sso/config.yaml ]]; then
+      profiles=(${(f)"$(awk '/^[[:space:]]*Profile:[[:space:]]*/ {print $2}' ~/.aws-sso/config.yaml)"})
+      _describe 'aws-sso profile' profiles
+    fi
+  }
+  compdef _awsc awsc
+fi
+
 if command -v uv >/dev/null; then
   ## Lazy-load uv completions on first use
   uv() {
