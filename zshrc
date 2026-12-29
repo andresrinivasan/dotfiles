@@ -40,6 +40,28 @@ setopt SHARE_HISTORY            # share history
 # Added by compinstall
 zstyle :compinstall filename ${ZDOTDIR:-~}/.zshrc
 
+## OrbStack's ~/.zprofile hook adds its completions to fpath only in login shells,
+## so add them here too. (N) drops the entry if OrbStack isn't installed.
+## fpath must be final before antidote load, whose last plugin runs compinit.
+fpath=(/Applications/OrbStack.app/Contents/Resources/completions/zsh(N) $fpath)
+
+## uv's completion script is ~540 KB, so sourcing it costs ~10 ms per shell. Cache it as an
+## fpath function instead, which compinit autoloads on first `uv <Tab>`. Regenerate if the
+## cache is >1 day old or missing. The (#q...) glob needs extendedglob, which zprofile sets only
+## for login shells and the completion plugin sets only after this point.
+setopt extendedglob
+_comp_cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/zsh/completions
+if command -v uv >/dev/null; then
+  if [[ ! -s "$_comp_cache_dir/_uv" ]] || [[ -n "$_comp_cache_dir/_uv"(#qN.mh+24) ]]; then
+    mkdir -p "$_comp_cache_dir"
+    command uv generate-shell-completion zsh > "$_comp_cache_dir/_uv" 2>/dev/null
+  fi
+fi
+fpath=($_comp_cache_dir(N) $fpath)
+unset _comp_cache_dir
+
+typeset -U PATH path FPATH fpath ## Only keep first occurance
+
 ## Copied from https://github.com/mattmc3/antidote
 if ! [[ -e ${ZDOTDIR:-~}/.antidote ]]; then
   git clone https://github.com/mattmc3/antidote.git ${ZDOTDIR:-~}/.antidote
@@ -47,52 +69,18 @@ fi
 source ${ZDOTDIR:-~}/.antidote/antidote.zsh
 antidote load
 
-fpath=(~/.zfunc $fpath)
-
 ## Configure zsh plugins loaded by Antidote
 export ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets)
 
+## PATH and environment exports live in zprofile
+
 # shellcheck source=/dev/null
-## Cache brew shellenv (regenerate if cache is >1 day old or missing)
-_brew_shellenv_cache="${TMPDIR:-/tmp}/zsh-brew-shellenv-cache-${UID}"
-if [[ ! -s "$_brew_shellenv_cache" ]] || [[ -n "$_brew_shellenv_cache"(#qN.mh+24) ]]; then
-  (/usr/local/bin/brew shellenv 2>/dev/null || /opt/homebrew/bin/brew shellenv 2>/dev/null) | grep -Ev MANPATH > "$_brew_shellenv_cache"
-fi
-source "$_brew_shellenv_cache"
-unset _brew_shellenv_cache
-
-if [ -n "$HOMEBREW_PREFIX" ]; then
-  for p in coreutils gnu-tar grep; do
-    PATH="$HOMEBREW_PREFIX"/opt/"$p"/libexec/gnubin:"$PATH"
-    MANPATH=$(readlink -f "$HOMEBREW_PREFIX"/opt/"$p"/libexec/man):"$MANPATH"
-  done
-
-  for p in lsof openssl curl openjdk binutils; do
-    PATH="$HOMEBREW_PREFIX"/opt/"$p"/bin:"$PATH"
-    MANPATH="$HOMEBREW_PREFIX"/opt/"$p"/share/man:"$MANPATH"
-  done
-fi
-
-# The next line updates PATH for the Google Cloud SDK.
-# shellcheck source=/dev/null
-if [ -f ~/.local/google-cloud-sdk/path.zsh.inc ]; then
-  source ~/.local/google-cloud-sdk/path.zsh.inc
+if [ -f ~/.local/google-cloud-sdk/completion.zsh.inc ]; then
   source ~/.local/google-cloud-sdk/completion.zsh.inc
-  export USE_GKE_GCLOUD_AUTH_PLUGIN=true
 fi
 
-PATH=~/bin:~/.local/bin:~/.krew/bin:$PATH
-typeset -U PATH path ## Only keep first occurance
-
-## Initialize and configure zsh's completion system to work with both native zsh
-## completion and bash compatibility completion, and also enable completion for aliases.
-## Run expensive compinit check only once per day
-autoload -Uz compinit
-if [[ -n ${ZDOTDIR:-~}/.zcompdump(#qN.mh+24) ]]; then
-  compinit
-else
-  compinit -C
-fi
+## compinit already ran in antidote load (belak/zsh-utils completion, which caches its dump in
+## ~/.cache/zsh). Add bash compatibility completion and enable completion for aliases.
 autoload -U +X bashcompinit && bashcompinit
 setopt COMPLETE_ALIASES
 
@@ -135,28 +123,10 @@ if command -v aws-sso >/dev/null; then
   compdef _awsc awsc
 fi
 
-if command -v uv >/dev/null; then
-  ## Lazy-load uv completions on first use
-  uv() {
-    unfunction uv
-    eval "$(command uv generate-shell-completion zsh)"
-
-    # Custom completer to add .venv/bin/ entries to `uv run`
-    _uv_run_local_bin() {
-      if [[ -d .venv/bin ]]; then
-        local -a local_binaries
-        local_binaries=( .venv/bin/*(N:t) )
-        _describe 'local venv binary' local_binaries
-      fi
-    }
-
-    if (( $+functions[_uv] )); then
-      zstyle ':completion:*:*:uv:*:*' insert-tab pending
-    fi
-
-    uv "$@"
-  }
-fi 
+## ~/.local/bin/mdless is a symlink to mdcat, whose completion only registers mdcat
+if command -v mdless >/dev/null; then
+  compdef mdless=mdcat
+fi
 
 if command -v eza >/dev/null; then
   alias ls='eza --color=auto --classify=auto' && compdef ls=eza
@@ -178,8 +148,6 @@ alias ll="ls -l"
 
 if command -v bat >/dev/null; then
   alias cat="bat --paging=never"
-  # alias lessy="prettybat --language=yaml"
-  # alias lessj="prettybat --language=json"
   alias mless="prettybat --language=markdown"
   alias man=batman
 
@@ -188,9 +156,6 @@ if command -v bat >/dev/null; then
 fi
 
 ## Stick with less/lesspipe as batpipe doesn't support PDF out of the box
-# if command -v batpipe >/dev/null; then
-#   eval "$(batpipe)"
-# fi
 if command -v lesspipe.sh >/dev/null; then
   eval "$(lesspipe.sh)"
 fi
@@ -202,16 +167,21 @@ fi
 alias grep="grep --color=auto"
 alias fgrep="grep -F --color=auto"
 alias egrep="grep -E --color=auto"
-alias k=kubectl && compdef k=kubectl
-alias d=docker && compdef d=docker
-alias dc="docker compose" && compdef dc=docker
-# alias venv-create="python3 -m venv venv"
-# alias venv-activate="source venv/bin/activate"
+alias k=kubectl && (( $+_comps[kubectl] )) && compdef k=kubectl
+alias d=docker && (( $+_comps[docker] )) && compdef d=docker
+alias dc="docker compose" && (( $+_comps[docker] )) && compdef dc=docker
 alias gh-repo-create="gh repo create --public --clone --add-readme --license unlicense"
-alias fetch='(){ http -d "${1}"}'
+function fetch { http -d "$1" }
 
-alias claude='(){ if [ "${TERM_PROGRAM}" = "vscode" ]; then command claude "$@"; else open -na Ghostty.app --args --working-directory="$PWD" --window-width=79 --window-height=47 --theme="Catppuccin Latte" -e command claude "$@"; fi }'
-##alias kiro='AWS_VAULT_BACKEND=op-desktop AWS_VAULT_OP_VAULT_ID=37bn6lsxboha2wpdqz2hwhqmba AWS_VAULT_OP_DESKTOP_ACCOUNT_ID="andre.srinivasan@gmail.com" AWS_PROFILE=bedrock aws-vault exec bedrock -- command kiro-cli'
+## Open Claude Code in a new Ghostty window, except in VS Code or in Claude Code's own shells
+## (CLAUDECODE=1), which copy this function into their snapshot and must run the real binary
+function claude {
+  if [[ "$TERM_PROGRAM" = vscode || -n "$CLAUDECODE" ]]; then
+    command claude "$@"
+  else
+    open -na Ghostty.app --args --working-directory="$PWD" --window-width=79 --window-height=47 --theme="Catppuccin Latte" -e command claude "$@"
+  fi
+}
 alias kiro='AWS_PROFILE=bedrock command kiro-cli'
 
 ## Note using tr instead of sed 's/\+/-/g' | sed 's/\//_/g' | sed 's/=//g
@@ -224,21 +194,18 @@ fi
 ## From https://superuser.com/questions/232457/zsh-output-whole-history
 ## Depends on setup EXTENDED_HISTORY
 alias h="fc -l 1" ## history == fc -l
-alias hg="(){ fc -lim \"*\$1*\" 1 }" ## Search for pattern in history
+function hg { fc -lim "*$1*" 1 } ## Search for pattern in history
 
 ## From https://www.freecodecamp.org/news/how-to-get-a-docker-container-ip-address-explained-with-examples/
 ## See also https://stackoverflow.com/questions/65648918/docker-inspect-format-its-output-as-a-table (`docker inspect` is JSON centric; no tables)
-## Also can't pass an argument to an alias so use an anonymous function
-alias dnlsip="(){
-  if [ \$# -eq 0 ]; then
+function dnlsip {
+  if [ $# -eq 0 ]; then
     echo Usage: dnlsip DOCKER-NETWORK. One of
-    docker network ls --format '\t{{.Name}}'    
+    docker network ls --format '\t{{.Name}}'
     return 1
   fi
-  docker network inspect --format='{{range .Containers}}{{println .Name .IPv4Address}}{{end}}' \$1 | column -t -s ' '
-}"
-
-##alias dcls='docker ps --format "{{println .Names .Ports}}" | column -t -s " "'
+  docker network inspect --format='{{range .Containers}}{{println .Name .IPv4Address}}{{end}}' "$1" | column -t -s ' '
+}
 
 ## From https://github.com/GammaGames/dz/blob/main/dz
 function dls() {
@@ -267,47 +234,13 @@ function dls() {
     fi
 }
 
-alias newest="(){
-  \ls -tr \$1 | tail -1
-}"
+function newest {
+  \ls -tr $1 | tail -1
+}
 
-# alias wget="(){
-#   if [ \$# -eq 0 ]; then
-#     echo Usage: wget FILE-URL
-#     return 1
-#   fi
-
-#   http -q -d \$1
-# }"
-
-if command -v /usr/libexec/java_home >/dev/null; then
-  export JAVA_HOME=$(/usr/libexec/java_home)
-fi
-
-export VISUAL=vi
-export PERL_HOMEDIR=0
-export GCP_VM_FILTER=andre ## For list-gcp-vm
-export SSH_AUTH_SOCK=~/.1password/agent.sock
-## export POETRY_VIRTUALENVS_IN_PROJECT=true - Switched to venv
-
-export LESS=-FRX
-export LESSCOLORIZER="bat --style=plain --theme=ansi"
-
-export PIP_DISABLE_PIP_VERSION_CHECK=1
-
-export HOMEBREW_NO_ENV_HINTS=true
-export HOMEBREW_UPGRADE_GREEDY=true
-export HOMEBREW_NO_ASK=true
-
-## XXX Explore this further
 autoload -U select-word-style
 select-word-style bash
 WORDCHARS=$WORDCHARS:s:-: ## Remove'-' from list of word characters
-
-# Generated for envman. Do not edit. Added by pipx
-[ -s "$HOME/.config/envman/load.sh" ] && source "$HOME/.config/envman/load.sh"
-
-##test -e ~/.iterm2_shell_integration.zsh && source ~/.iterm2_shell_integration.zsh
 
 
 # # Kiro CLI post block. Keep at the bottom of this file.
