@@ -96,8 +96,6 @@
       "mcp__se_demo_3b__list_runs",
       "mcp__se_demo_3b__get_run",
       "mcp__se_demo_3b__get_execution_output",
-      "WebFetch(domain:synfinatic.github.io)",
-      "WebFetch(domain:github.com)",
       "Bash(gh repo view:*)",
       "Bash(gh repo list:*)"
     ],
@@ -140,6 +138,18 @@
             "timeout": 10,
             "onFailure": "block",
             "statusMessage": "Checking AWS MCP call is read-only"
+          }
+        ]
+      },
+      {
+        "matcher": "WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/webfetch-destination-gate.py",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Checking WebFetch destination"
           }
         ]
       }

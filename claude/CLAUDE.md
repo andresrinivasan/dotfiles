@@ -209,21 +209,27 @@ superseded designs one careless grep away from being read as active. Use
 
 ## WebFetch and AWS Documentation
 
-Never `WebFetch` an AWS documentation index page.
+Fetch the narrowest page that answers the question, never an index page, and give WebFetch a
+narrow prompt.
 
-**Why:** `WebFetch` returns the entire page as markdown with no way to bound the output. A
-service's entry in the AWS General Reference endpoints index
-(`docs.aws.amazon.com/general/latest/gr/<service>.html`) returns every regional endpoint table
-and quota table to answer one row of one table.
+The `webfetch-destination-gate.py` hook allows a short host allowlist without a prompt and
+prompts for every other host. Add a host only if its operator alone sees request logs and
+writes its content.
+
+**How WebFetch works:** it converts the page to markdown and a small fast model answers your
+`prompt` against it. You get that model's answer, not the page. Long pages are read in windows
+via `offset`.
+
+**Why index pages are still the wrong target:**
+- The row you want may be past the first window, so finding it takes several `offset` calls.
+- A broad prompt ("what's on this page") gets a long answer. The prompt is the only bound on
+  output size.
+- The answer is a small model's rewrite. For policy or template JSON, ask for it **verbatim**
+  and check it against the source; paraphrased condition keys or resources can be subtly wrong.
 
 **Instead:**
 - Fetch the narrowest page in the service's developer guide
 - Delegate to a `general-purpose` subagent and ask for specific sections
-- For policy/template JSON, always request it **verbatim**. Paraphrased condition keys or
-  rewritten resources can be subtly wrong
-
-**Measured:** Four doc fetches while planning one integration cost more context than every AWS
-call in that session combined.
 
 ## Documentation Reading Strategy
 
