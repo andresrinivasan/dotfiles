@@ -18,13 +18,6 @@
 [rebase]
 	autoStash = true
 
-# Enforce SSH, for my repos. Homebrew also uses GitHub but I want that to use HTTPS so that an SSH key isn't
-# required from the ssh-agent.
-[includeIf "gitdir:~/repos/"]
-  path=config-use-ssh
-
-[url "git@github.com:IOTechSystems"]
-	insteadOf = https://github.com/IOTechSystems
 [checkout]
 	defaultRemote = origin
 [push]
@@ -37,5 +30,11 @@
 	helper = /usr/local/share/gcm-core/git-credential-manager
 [credential "https://dev.azure.com"]
 	useHttpPath = true
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !gh auth git-credential
 [http]
 	sslCAInfo = /Library/Application Support/AikidoSecurity/EndpointProtection/run/endpoint-protection-openssl-combined-ca.pem
